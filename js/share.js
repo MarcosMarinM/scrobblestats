@@ -197,28 +197,59 @@
     var valSize = clamp(rowH * 0.27, 20, opts.maxVal);
     var subSize = clamp(rowH * 0.19, 16, 26);
     var rankSize = clamp(rowH * 0.32, 20, opts.maxVal);
-    var subRoom = subSize + 12 + barGap + barH + 20 <= rowH;
+    var subSpace = subSize + 12;
+
+    // The artist is always shown. A row first tries a second line under the name, then the
+    // same line without the bar to free height, and only when neither fits does the artist
+    // join the name as "Title by Artist". In that last case the title is what gets shortened,
+    // never the artist.
+    function labelFor(item, nameMax, size) {
+      if (!opts.showSub || !item.sub) return item.label;
+      var merged = item.label + ' by ' + item.sub;
+      font(c, 600, size, SERIF);
+      if (c.measureText(merged).width <= nameMax) return merged;
+      var suffix = ' by ' + item.sub;
+      var room = nameMax - c.measureText(suffix).width;
+      var ell = '\u2026';
+      if (room < c.measureText('A').width) return merged;
+      if (c.measureText(item.label).width <= room) return merged;
+      var lo = 0;
+      var hi = item.label.length;
+      while (lo < hi) {
+        var mid = (lo + hi + 1) >> 1;
+        if (c.measureText(item.label.slice(0, mid) + ell).width <= room) lo = mid;
+        else hi = mid - 1;
+      }
+      return item.label.slice(0, lo) + ell + suffix;
+    }
 
     function nameWidthOf(item) {
       font(c, 700, valSize, SANS);
       return Math.max(40, rightX - nameX - c.measureText(nf.format(item.value || 0)).width - 22);
     }
 
-    // Layouts one name at a given size, dropping the subtitle for an extra line if that helps.
-    function layout(label, nameMax, size, wantsSub) {
+    // Layouts one name at a given size inside availH: with a subtitle line when asked, or
+    // dropping the subtitle for an extra name line when that fits more of the name.
+    function layout(label, nameMax, size, wantsSub, availH) {
       var lh = Math.round(size * 1.16);
       var sub = wantsSub;
-      var fit = Math.max(1, Math.min(lineCap, Math.floor((rowH - barGap - barH - (sub ? subSize + 12 : 0) - 2) / lh)));
+      var fit = Math.max(1, Math.min(lineCap, Math.floor((availH - (sub ? subSpace : 0) - 2) / lh)));
       font(c, 600, size, SERIF);
       var res = wrap2(c, label, nameMax, fit);
       if (!res.full && sub) {
-        var fitNo = Math.max(1, Math.min(lineCap, Math.floor((rowH - barGap - barH - 2) / lh)));
+        var fitNo = Math.max(1, Math.min(lineCap, Math.floor((availH - 2) / lh)));
         if (fitNo > fit) {
           var resNo = wrap2(c, label, nameMax, fitNo);
           if (resNo.lines.length > res.lines.length) { res = resNo; sub = false; }
         }
       }
-      return { lh: lh, lines: res.lines, sub: sub, full: res.full };
+      return {
+        lh: lh,
+        lines: res.lines,
+        sub: sub,
+        full: res.full,
+        height: res.lines.length * lh + (sub ? subSpace : 0)
+      };
     }
 
     var baseSize = clamp(rowH * 0.29, 20, opts.maxName);
@@ -229,16 +260,18 @@
       if (s <= floorSize) break;
     }
 
-    // One name size for the whole list: the largest that still lets every name fit. A name too
-    // long to fit even at the floor is left out of the vote so it does not shrink the others.
+    // One name size for the whole list: the largest that still lets every name fit. Names that
+    // only fit with the artist folded into the same line cannot dictate the size, or a single
+    // long credit would shrink the whole list.
     var nameSize = baseSize;
     var anyFit = false;
     for (var q = 0; q < n; q++) {
       var qItem = items[q];
       var qMax = nameWidthOf(qItem);
-      var qWants = !!(opts.showSub && qItem.sub) && subRoom;
+      var qWants = !!(opts.showSub && qItem.sub);
       for (var si = 0; si < sizes.length; si++) {
-        if (layout(qItem.label, qMax, sizes[si], qWants).full) {
+        var qLay = layout(qItem.label, qMax, sizes[si], qWants, rowH);
+        if (qLay.full && (!qWants || qLay.sub)) {
           anyFit = true;
           if (sizes[si] < nameSize) nameSize = sizes[si];
           break;
@@ -256,20 +289,30 @@
       }
 
       var nameMax = nameWidthOf(it);
-      var hasSub = !!(opts.showSub && it.sub) && subRoom;
-      var lay = layout(it.label, nameMax, nameSize, hasSub);
-      var lines = lay.lines;
-      var lineHeight = lay.lh;
-      hasSub = lay.sub;
-
-      var valText = nf.format(it.value || 0);
-      var nameBlockH = lines.length * lineHeight;
-      var gap = barGap;
-      var contentH = nameBlockH + (hasSub ? subSize + 12 : 0) + gap + barH;
-      if (contentH > rowH) {
-        if (hasSub) { hasSub = false; contentH = nameBlockH + gap + barH; }
-        if (contentH > rowH) { gap = Math.max(4, rowH - nameBlockH - barH); contentH = nameBlockH + gap + barH; }
+      var withBarH = rowH - barGap - barH;
+      var attempts = [];
+      if (opts.showSub && it.sub) {
+        attempts.push({ sub: true, bar: true, avail: withBarH });
+        attempts.push({ sub: true, bar: false, avail: rowH });
       }
+      attempts.push({ sub: false, bar: true, avail: withBarH });
+      attempts.push({ sub: false, bar: false, avail: rowH });
+
+      var pick = null;
+      for (var ai = 0; ai < attempts.length && !pick; ai++) {
+        var a = attempts[ai];
+        var lay = layout(a.sub ? it.label : labelFor(it, nameMax, nameSize), nameMax, nameSize, a.sub, a.avail);
+        if ((!a.sub || lay.sub) && lay.height <= a.avail + 0.5) pick = { lay: lay, bar: a.bar };
+      }
+      if (!pick) {
+        pick = { lay: layout(labelFor(it, nameMax, nameSize), nameMax, nameSize, false, rowH), bar: false };
+      }
+
+      var lines = pick.lay.lines;
+      var lineHeight = pick.lay.lh;
+      var hasSub = pick.lay.sub;
+      var valText = nf.format(it.value || 0);
+      var contentH = pick.lay.height + (pick.bar ? barGap + barH : 0);
       var top = rt + Math.max(2, (rowH - contentH) / 2);
 
       // Rank, lined up with the first name line.
@@ -304,7 +347,7 @@
       c.textAlign = 'start';
 
       // Bar.
-      drawBar(c, nameX, ly + gap, rightX - nameX, barH, it.value / max, it.segments, t);
+      if (pick.bar) drawBar(c, nameX, ly + barGap, rightX - nameX, barH, it.value / max, it.segments, t);
     }
   }
 
@@ -322,7 +365,7 @@
       c.fillRect(colX, y, colW, 4);
       y += 4 + 26;
       drawList(c, card.sections[s].items, t, colX, y, yBottom, colW, {
-        showSub: false, rankW: 52, maxName: 40, maxVal: 34, maxLines: 3
+        showSub: true, rankW: 52, maxName: 40, maxVal: 34, maxLines: 3
       });
     }
   }

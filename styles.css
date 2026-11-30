@@ -6,6 +6,7 @@
   --track: #e7e0d1;
   --ink: #1c1a16;
   --ink-soft: #4d473c;
+  --ink-deep: #0d0c09;
   --muted: #6b6252;
   --line: #e0d8c7;
   --line-2: #cabfa9;
@@ -207,7 +208,7 @@ main {
 
 .control-label {
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -279,9 +280,8 @@ main {
 }
 
 .btn:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--ink-deep);
+  border-color: var(--ink-deep);
 }
 
 .btn:active {
@@ -302,8 +302,8 @@ main {
 }
 
 .btn-ghost:hover {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--ink);
+  border-color: var(--ink-soft);
 }
 
 .btn-ghost:active {
@@ -437,17 +437,17 @@ main {
 }
 
 .stat-value {
-  font-size: 1.7rem;
-  font-weight: 700;
+  font-family: var(--serif);
+  font-size: 1.85rem;
+  font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.1;
   color: var(--ink);
-  font-variant-numeric: tabular-nums;
 }
 
 .stat-label {
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -606,7 +606,7 @@ main {
 }
 
 .badge {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
   background: var(--accent-soft);
   color: var(--accent-2);
@@ -651,7 +651,7 @@ main {
 }
 
 .year-count {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -708,7 +708,7 @@ main {
 }
 
 .strip-label {
-  font-size: 0.66rem;
+  font-size: 0.75rem;
   color: var(--muted);
   height: 1em;
 }
@@ -848,7 +848,7 @@ footer {
 }
 
 .share-label {
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -896,7 +896,7 @@ footer {
 }
 
 .seg button:hover {
-  color: var(--accent);
+  color: var(--ink);
 }
 
 .seg button[aria-pressed='true'] {
@@ -971,6 +971,24 @@ footer {
 
   .summary {
     grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  }
+}
+
+@media (pointer: coarse) {
+  .btn-ghost {
+    min-height: 44px;
+  }
+
+  .tab {
+    padding: 12px 14px;
+  }
+
+  .seg button {
+    min-height: 44px;
+  }
+
+  .combo-item {
+    padding: 12px 10px;
   }
 }
 

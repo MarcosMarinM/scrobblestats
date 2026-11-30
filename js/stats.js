@@ -193,6 +193,9 @@
       var tk = trackKey(s.artist, s.title);
       var extras = mapping ? mapping.get(tk) : null;
       var credited = creditedArtists(s, { feats: feats, extra: extras });
+      var track = bump(tracks, tk, function () {
+        return { key: tk, title: s.title, artist: s.artist, plays: 0, artists: [], artistKeys: new Set() };
+      });
       for (var c = 0; c < credited.length; c++) {
         var cr = credited[c];
         var mapped = artistMap ? artistMap.get(cr.key) : null;
@@ -209,11 +212,12 @@
           if (isNaN(a.first) || s.ts < a.first) a.first = s.ts;
           if (isNaN(a.last) || s.ts > a.last) a.last = s.ts;
         }
+        if (!track.artistKeys.has(akey)) {
+          track.artistKeys.add(akey);
+          track.artists.push(mapped ? mapped.name : cr.name);
+        }
       }
-
-      bump(tracks, tk, function () {
-        return { key: tk, title: s.title, artist: s.artist, plays: 0 };
-      }).plays++;
+      track.plays++;
 
       var info = albumMap ? albumMap.get(tk) : null;
       var useTarget = false;
@@ -267,9 +271,19 @@
         return y.plays - x.plays || (x.name < y.name ? -1 : 1);
       });
 
-    var trackList = Array.from(tracks.values()).sort(function (x, y) {
-      return y.plays - x.plays || (x.title < y.title ? -1 : 1);
-    });
+    var trackList = Array.from(tracks.values())
+      .map(function (t) {
+        return {
+          key: t.key,
+          title: t.title,
+          artist: t.artist,
+          artists: t.artists,
+          plays: t.plays
+        };
+      })
+      .sort(function (x, y) {
+        return y.plays - x.plays || (x.title < y.title ? -1 : 1);
+      });
 
     var albumList = Array.from(albums.values())
       .filter(function (a) { return !hideSingles || a.tracks.size > 1; })

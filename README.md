@@ -66,10 +66,17 @@ are not treated as features. After the marker, several featured names can be spl
 The results are split into tabs (Overview, Artists, Tracks, Albums, Features, Time) instead of one
 long page. The rankings show 25 rows per page and you can page through the whole list.
 
+Each track row shows every artist the track is credited to, not just the artist written in the CSV:
+main artists, features detected in the title or the artist field, relationships you added by hand
+and artists you unified. "Diss Gacha feat. Low-Red" and "A & B" read as "Diss Gacha, Low-Red" and
+"A, B".
+
 **Create share image** turns the current view into a story sized poster (1080 by 1920) that you can
 save as a PNG and post. You choose what it shows (Overview, Top artists, Top tracks, Top albums,
 Artists and tracks, or Albums and artists), how many items (5, 10, 15, 20 or 25), the range (this
-range or all time) and the style (Paper, Ink or Red). The image is drawn on a canvas in your browser, so it works
+range or all time) and the style (Paper, Ink or Red). Track entries carry their artists there too:
+the credit sits under the title when the row has room for it, and joins the title as "Title by
+Artist" when it does not. The image is drawn on a canvas in your browser, so it works
 the same offline and nothing is uploaded.
 
 ## CSV format

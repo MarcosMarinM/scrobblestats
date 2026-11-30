@@ -871,7 +871,9 @@
   }
 
   function trackItems(stats) {
-    return stats.topTracks.map(function (t) { return { label: t.title, value: t.plays, sub: t.artist }; });
+    return stats.topTracks.map(function (t) {
+      return { label: t.title, value: t.plays, sub: t.artists.join(', ') };
+    });
   }
 
   function albumItems(stats) {
