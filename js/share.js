@@ -223,9 +223,13 @@
       return item.label.slice(0, lo) + ell + suffix;
     }
 
+    function valTextOf(item) {
+      return item.valueText != null ? String(item.valueText) : nf.format(item.value || 0);
+    }
+
     function nameWidthOf(item) {
       font(c, 700, valSize, SANS);
-      return Math.max(40, rightX - nameX - c.measureText(nf.format(item.value || 0)).width - 22);
+      return Math.max(40, rightX - nameX - c.measureText(valTextOf(item)).width - 22);
     }
 
     // Layouts one name at a given size inside availH: with a subtitle line when asked, or
@@ -311,7 +315,7 @@
       var lines = pick.lay.lines;
       var lineHeight = pick.lay.lh;
       var hasSub = pick.lay.sub;
-      var valText = nf.format(it.value || 0);
+      var valText = valTextOf(it);
       var contentH = pick.lay.height + (pick.bar ? barGap + barH : 0);
       var top = rt + Math.max(2, (rowH - contentH) / 2);
 

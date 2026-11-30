@@ -77,6 +77,12 @@ The Overview tab also has a **Minutes listened** card. Choose how many top track
 press the button, and the card shows the total time with how much of it comes from real durations.
 The rest is estimated, as described under *Minutes listened* below.
 
+**Rank artists, tracks and albums by** either scrobbles or minutes listened. The time rankings use
+the same lists and the same lookups: each row shows the metric you chose as its bar and the other
+one underneath, so "3 h 12 min / 84 plays" is visible at once. Rows for artists, tracks and albums
+follow the switch, and the share image does too, with its title saying "by time" and its footer
+carrying both totals.
+
 **Create share image** turns the current view into a story sized poster (1080 by 1920) that you can
 save as a PNG and post. You choose what it shows (Overview, Top artists, Top tracks, Top albums,
 Artists and tracks, or Albums and artists), how many items (5, 10, 15, 20 or 25), the range (this
@@ -137,6 +143,9 @@ Durations are looked up on demand from the Overview tab. The number of top track
   has more than three tracks among the looked up set; otherwise it uses the average of every
   looked up track.
 - The card shows how much of the total comes from real durations and how much is estimated.
+- Minutes are kept per artist, track and album, so the rankings can switch to time without a new
+  lookup. A play credited to several artists counts its minutes for each of them, the same way it
+  counts for each of them in the play rankings.
 
 Deezer does not send CORS headers, so requests use JSONP: a script tag with a callback, which also
 works over `file://` and needs no key.

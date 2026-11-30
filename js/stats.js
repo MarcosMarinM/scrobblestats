@@ -163,16 +163,25 @@
   var MIN_ARTIST_DURATION_TRACKS = 3;
 
   /**
-   * @param {Array} tracks     every track of the period, most played first
+   * Works out how many seconds each play of every track is worth: the measured duration
+   * when there is one, otherwise an estimate.
+   *
+   * @param {Map} playsByKey   trackKey to { plays, title, artistKey }
    * @param {Map} durations    trackKey to seconds
    * @param {number} topCount  size of the top window whose durations were looked up
-   * @returns {Object|null}    total seconds plus how much of it is measured
+   * @returns {{perTrack: Map, summary: Object}|null}
    */
-  function estimateMinutes(tracks, durations, topCount) {
-    if (!durations || !durations.size || !tracks.length) return null;
-    var top = tracks.slice(0, Math.max(0, topCount));
-    var topKeys = new Set();
-    top.forEach(function (t) { topKeys.add(t.key); });
+  function resolveDurations(playsByKey, durations, topCount) {
+    if (!durations || !durations.size || !playsByKey.size) return null;
+
+    var ordered = Array.from(playsByKey.keys()).sort(function (x, y) {
+      var a = playsByKey.get(x);
+      var b = playsByKey.get(y);
+      return b.plays - a.plays || (a.title < b.title ? -1 : 1);
+    });
+    var top = ordered.slice(0, Math.max(0, topCount));
+    var topKeys = new Set(top);
+
     var artistSums = new Map();
     var measuredCount = 0;
     var measuredSum = 0;
@@ -181,14 +190,14 @@
     // The overall average uses every track with a known duration, including cached ones
     // that are outside the current top. The artist averages only use the top tracks, since
     // that is the set the rule is defined on.
-    tracks.forEach(function (t) {
-      var sec = durations.get(t.key);
+    ordered.forEach(function (k) {
+      var sec = durations.get(k);
       if (!(sec > 0)) return;
       measuredCount++;
       measuredSum += sec;
-      if (!topKeys.has(t.key)) return;
+      if (!topKeys.has(k)) return;
       topMeasured++;
-      var akey = artistKey(t.artists[0] || t.artist);
+      var akey = playsByKey.get(k).artistKey;
       var entry = artistSums.get(akey);
       if (!entry) { entry = { sum: 0, count: 0 }; artistSums.set(akey, entry); }
       entry.sum += sec;
@@ -198,43 +207,56 @@
     if (!measuredCount) return null;
     var overallMean = measuredSum / measuredCount;
 
-    var measuredSeconds = 0;
+    var perTrack = new Map();
     var measuredPlays = 0;
-    var estimatedSeconds = 0;
     var estimatedPlays = 0;
     var artistPlays = 0;
     var overallPlays = 0;
+    var measuredSeconds = 0;
+    var estimatedSeconds = 0;
 
-    tracks.forEach(function (t) {
-      var sec = durations.get(t.key);
+    ordered.forEach(function (k) {
+      var plays = playsByKey.get(k).plays;
+      var sec = durations.get(k);
       if (sec > 0) {
-        measuredSeconds += sec * t.plays;
-        measuredPlays += t.plays;
+        perTrack.set(k, sec);
+        measuredPlays += plays;
+        measuredSeconds += sec * plays;
         return;
       }
-      var entry = artistSums.get(artistKey(t.artists[0] || t.artist));
+      var entry = artistSums.get(playsByKey.get(k).artistKey);
       var useArtist = entry && entry.count > MIN_ARTIST_DURATION_TRACKS;
       var mean = useArtist ? entry.sum / entry.count : overallMean;
-      estimatedSeconds += mean * t.plays;
-      estimatedPlays += t.plays;
-      if (useArtist) artistPlays += t.plays;
-      else overallPlays += t.plays;
+      perTrack.set(k, mean);
+      estimatedPlays += plays;
+      estimatedSeconds += mean * plays;
+      if (useArtist) artistPlays += plays;
+      else overallPlays += plays;
     });
 
-    var plays = measuredPlays + estimatedPlays;
+    var totalPlays = measuredPlays + estimatedPlays;
     return {
-      seconds: measuredSeconds + estimatedSeconds,
-      measuredSeconds: measuredSeconds,
-      estimatedSeconds: estimatedSeconds,
-      measuredPlays: measuredPlays,
-      estimatedPlays: estimatedPlays,
-      artistPlays: artistPlays,
-      overallPlays: overallPlays,
-      measuredTracks: measuredCount,
-      topMeasured: topMeasured,
-      topCount: top.length,
-      coverage: plays ? measuredPlays / plays : 0
+      perTrack: perTrack,
+      summary: {
+        seconds: measuredSeconds + estimatedSeconds,
+        measuredSeconds: measuredSeconds,
+        estimatedSeconds: estimatedSeconds,
+        measuredPlays: measuredPlays,
+        estimatedPlays: estimatedPlays,
+        artistPlays: artistPlays,
+        overallPlays: overallPlays,
+        measuredTracks: measuredCount,
+        topMeasured: topMeasured,
+        topCount: top.length,
+        coverage: totalPlays ? measuredPlays / totalPlays : 0
+      }
     };
+  }
+
+  function sortBySeconds(list, nameField) {
+    return list.slice().sort(function (x, y) {
+      return (y.seconds || 0) - (x.seconds || 0) || (x[nameField] < y[nameField] ? -1 : 1);
+    });
   }
 
   /**
@@ -263,6 +285,30 @@
     var weekdayCounts = new Array(7).fill(0); // 0 is Monday
     var dayCounts = new Map();
 
+    // First pass over the plays only, to know each track's play count before any duration
+    // is assigned: the duration estimates depend on which tracks make the top.
+    var playsByKey = new Map();
+    for (var p = 0; p < scrobbles.length; p++) {
+      var ps = scrobbles[p];
+      var ptk = trackKey(ps.artist, ps.title);
+      var rec = playsByKey.get(ptk);
+      if (!rec) {
+        var credits = creditedArtists(ps, { feats: feats, extra: mapping ? mapping.get(ptk) : null });
+        var firstCredit = credits[0];
+        var firstMap = firstCredit && artistMap ? artistMap.get(firstCredit.key) : null;
+        rec = {
+          plays: 0,
+          title: ps.title,
+          artistKey: firstMap ? firstMap.key : firstCredit ? firstCredit.key : artistKey(ps.artist)
+        };
+        playsByKey.set(ptk, rec);
+      }
+      rec.plays++;
+    }
+
+    var resolved = resolveDurations(playsByKey, options.durations, options.durationTop || 30);
+    var secondsOf = resolved ? resolved.perTrack : null;
+
     var total = 0;
     var withDate = 0;
     var first = null;
@@ -275,18 +321,20 @@
       var tk = trackKey(s.artist, s.title);
       var extras = mapping ? mapping.get(tk) : null;
       var credited = creditedArtists(s, { feats: feats, extra: extras });
+      var sec = secondsOf ? secondsOf.get(tk) || 0 : 0;
       var track = bump(tracks, tk, function () {
-        return { key: tk, title: s.title, artist: s.artist, plays: 0, artists: [], artistKeys: new Set() };
+        return { key: tk, title: s.title, artist: s.artist, plays: 0, seconds: 0, artists: [], artistKeys: new Set() };
       });
       for (var c = 0; c < credited.length; c++) {
         var cr = credited[c];
         var mapped = artistMap ? artistMap.get(cr.key) : null;
         var akey = mapped ? mapped.key : cr.key;
         var a = bump(artists, akey, function () {
-          return { key: akey, nameCounts: new Map(), forcedName: mapped ? mapped.name : null, plays: 0, asPrimary: 0, asFeatured: 0, first: NaN, last: NaN };
+          return { key: akey, nameCounts: new Map(), forcedName: mapped ? mapped.name : null, plays: 0, asPrimary: 0, asFeatured: 0, seconds: 0, first: NaN, last: NaN };
         });
         if (mapped) a.forcedName = mapped.name;
         a.plays++;
+        a.seconds += sec;
         if (cr.role === 'primary') a.asPrimary++;
         else a.asFeatured++;
         a.nameCounts.set(cr.name, (a.nameCounts.get(cr.name) || 0) + 1);
@@ -300,6 +348,7 @@
         }
       }
       track.plays++;
+      track.seconds += sec;
 
       var info = albumMap ? albumMap.get(tk) : null;
       var useTarget = false;
@@ -315,9 +364,10 @@
         var version = albumVersions ? albumVersions.get(ak) : null;
         if (version) { ak = version.key; albumName = version.album; }
         var alb = bump(albums, ak, function () {
-          return { key: ak, album: albumName, artist: albumArtist, plays: 0, versions: version ? version.versions : 1, tracks: new Set() };
+          return { key: ak, album: albumName, artist: albumArtist, plays: 0, seconds: 0, versions: version ? version.versions : 1, tracks: new Set() };
         });
         alb.plays++;
+        alb.seconds += sec;
         alb.tracks.add(tk);
       }
 
@@ -343,6 +393,7 @@
           key: a.key,
           name: a.forcedName || canonicalName(a.nameCounts),
           plays: a.plays,
+          seconds: a.seconds,
           asPrimary: a.asPrimary,
           asFeatured: a.asFeatured,
           first: a.first,
@@ -360,7 +411,8 @@
           title: t.title,
           artist: t.artist,
           artists: t.artists,
-          plays: t.plays
+          plays: t.plays,
+          seconds: t.seconds
         };
       })
       .sort(function (x, y) {
@@ -370,7 +422,7 @@
     var albumList = Array.from(albums.values())
       .filter(function (a) { return !hideSingles || a.tracks.size > 1; })
       .map(function (a) {
-        return { key: a.key, album: a.album, artist: a.artist, plays: a.plays, versions: a.versions };
+        return { key: a.key, album: a.album, artist: a.artist, plays: a.plays, seconds: a.seconds, versions: a.versions };
       })
       .sort(function (x, y) {
         return y.plays - x.plays || (x.album < y.album ? -1 : 1);
@@ -436,7 +488,11 @@
       avgPerActiveDay: dayCounts.size ? total / dayCounts.size : 0,
       longestStreak: streak,
       peakDay: peakDay,
-      minutes: estimateMinutes(trackList, options.durations, options.durationTop || 30),
+      minutes: resolved ? resolved.summary : null,
+      // Rankings by time, for the same lists. Sorted copies, so the play rankings stay intact.
+      artistsByTime: sortBySeconds(artistList, 'name'),
+      tracksByTime: sortBySeconds(trackList, 'title'),
+      albumsByTime: sortBySeconds(albumList, 'album'),
       topArtists: artistList,
       topTracks: trackList,
       topAlbums: albumList,

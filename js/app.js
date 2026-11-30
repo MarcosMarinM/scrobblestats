@@ -38,7 +38,7 @@
     songIndex: new Map(),
     stats: null,
     meta: null,
-    settings: { feats: true, featureDisplay: 'combined', consolidateSingles: false, durationTop: 30 },
+    settings: { feats: true, featureDisplay: 'combined', consolidateSingles: false, durationTop: 30, rankBy: 'plays' },
     mappings: [],
     artistMerges: [],
     range: { mode: 'all' },
@@ -59,6 +59,9 @@
         state.settings.consolidateSingles = saved.settings.consolidateSingles === true;
         if (isFinite(saved.settings.durationTop) && saved.settings.durationTop > 0) {
           state.settings.durationTop = Math.min(200, Math.round(saved.settings.durationTop));
+        }
+        if (saved.settings.rankBy === 'time' || saved.settings.rankBy === 'plays') {
+          state.settings.rankBy = saved.settings.rankBy;
         }
       }
       if (Array.isArray(saved.mappings)) state.mappings = saved.mappings;
@@ -225,7 +228,7 @@
             it.sub ? h('span', { class: 'rank-sub', text: it.sub }) : null,
             h('div', { class: 'bar' }, fills)
           ]),
-          h('span', { class: 'rank-val', text: num(it.value) })
+          h('span', { class: 'rank-val', text: it.valueText != null ? it.valueText : num(it.value) })
         ]);
       })
     );
@@ -486,6 +489,17 @@
     featDisplaySel.value = state.settings.featureDisplay || 'combined';
     featDisplaySel.addEventListener('change', function () {
       state.settings.featureDisplay = featDisplaySel.value;
+      persist();
+      recompute();
+    });
+
+    var rankSel = h('select', { id: 'rank-by' }, [
+      opt('plays', 'Scrobbles (times played)'),
+      opt('time', 'Minutes listened')
+    ]);
+    rankSel.value = state.settings.rankBy === 'time' ? 'time' : 'plays';
+    rankSel.addEventListener('change', function () {
+      state.settings.rankBy = rankSel.value === 'time' ? 'time' : 'plays';
       persist();
       recompute();
     });
@@ -751,6 +765,13 @@
     );
     controlsEl.appendChild(
       h('div', { class: 'control' }, [
+        h('span', { class: 'control-label', text: 'Rank artists, tracks and albums by' }),
+        rankSel,
+        h('span', { class: 'control-hint', text: 'Minutes use looked up durations, and an estimate for the rest.' })
+      ])
+    );
+    controlsEl.appendChild(
+      h('div', { class: 'control' }, [
         h('span', { class: 'control-label', text: 'Feature plays in rankings' }),
         featDisplaySel
       ])
@@ -853,36 +874,83 @@
 
   /* Result items */
 
+  // "plays" ranks by scrobble count, "time" by minutes listened. Both use the same lists;
+  // the time ones are sorted copies the engine already prepared.
+  function byTime() {
+    return state.settings.rankBy === 'time';
+  }
+
+  function fmtMinutesOf(seconds) {
+    var mins = Math.round((seconds || 0) / 60);
+    if (mins < 60) return num(mins) + ' min';
+    var h = Math.floor(mins / 60);
+    var m = mins - h * 60;
+    return m ? num(h) + ' h ' + m + ' min' : num(h) + ' h';
+  }
+
+  function playsLabel(n) {
+    return num(n) + (n === 1 ? ' play' : ' plays');
+  }
+
   function artistItems(stats) {
     var mode = state.settings.featureDisplay || 'combined';
-    var list = stats.topArtists.slice();
+    var time = byTime();
+    var list = time ? stats.artistsByTime.slice() : stats.topArtists.slice();
     if (mode === 'hidden') {
-      list.sort(function (a, b) { return b.asPrimary - a.asPrimary || (a.name < b.name ? -1 : 1); });
+      list.sort(function (a, b) {
+        return time
+          ? (b.seconds || 0) - (a.seconds || 0) || (a.name < b.name ? -1 : 1)
+          : b.asPrimary - a.asPrimary || (a.name < b.name ? -1 : 1);
+      });
     }
     return list.map(function (a) {
-      if (mode === 'hidden') return { label: a.name, value: a.asPrimary };
+      if (time) {
+        return {
+          label: a.name,
+          value: Math.round(a.seconds / 60),
+          valueText: fmtMinutesOf(a.seconds),
+          sub: playsLabel(a.plays)
+        };
+      }
+      if (mode === 'hidden') return { label: a.name, value: a.asPrimary, sub: fmtMinutesOf(a.seconds) };
       if (mode === 'separate') {
         return {
           label: a.name,
           value: a.plays,
           segments: [{ value: a.asPrimary }, { value: a.asFeatured, cls: 'feature' }],
-          sub: a.asFeatured ? a.asPrimary + ' main, ' + a.asFeatured + ' as feature' : a.asPrimary + ' main',
+          sub: (a.asFeatured ? a.asPrimary + ' main, ' + a.asFeatured + ' as feature' : a.asPrimary + ' main') +
+            ' | ' + fmtMinutesOf(a.seconds),
           badge: a.asFeatured ? '+' + a.asFeatured + ' feature' : null
         };
       }
-      return { label: a.name, value: a.plays };
+      return { label: a.name, value: a.plays, sub: fmtMinutesOf(a.seconds) };
     });
   }
 
   function trackItems(stats) {
-    return stats.topTracks.map(function (t) {
-      return { label: t.title, value: t.plays, sub: t.artists.join(', ') };
+    var time = byTime();
+    var list = time ? stats.tracksByTime : stats.topTracks;
+    return list.map(function (t) {
+      return {
+        label: t.title,
+        value: time ? Math.round(t.seconds / 60) : t.plays,
+        valueText: time ? fmtMinutesOf(t.seconds) : null,
+        sub: t.artists.join(', ') + ' | ' + (time ? playsLabel(t.plays) : fmtMinutesOf(t.seconds))
+      };
     });
   }
 
   function albumItems(stats) {
-    return stats.topAlbums.map(function (a) {
-      return { label: a.album, value: a.plays, sub: a.artist, badge: a.versions > 1 ? '(' + a.versions + ' versions)' : null };
+    var time = byTime();
+    var list = time ? stats.albumsByTime : stats.topAlbums;
+    return list.map(function (a) {
+      return {
+        label: a.album,
+        value: time ? Math.round(a.seconds / 60) : a.plays,
+        valueText: time ? fmtMinutesOf(a.seconds) : null,
+        sub: a.artist + ' | ' + (time ? playsLabel(a.plays) : fmtMinutesOf(a.seconds)),
+        badge: a.versions > 1 ? '(' + a.versions + ' versions)' : null
+      };
     });
   }
 
@@ -912,7 +980,7 @@
   }
 
   function shareItem(it) {
-    return { label: it.label, sub: it.sub, value: it.value, segments: it.segments };
+    return { label: it.label, sub: it.sub, value: it.value, valueText: it.valueText, segments: it.segments };
   }
 
   // Builds the card data for one share image. The kind, count and range come from the
@@ -930,9 +998,14 @@
       sections: [],
       summary: null
     };
+    // The footer carries both totals, so a card built on minutes still shows the plays.
+    if (stats.minutes && stats.minutes.seconds > 0) {
+      card.footRight = fmtSpanShort(stats.minutes.seconds) + ' | ' + num(total) + ' scrobbles';
+    }
 
     function items(list) { return list.map(shareItem); }
     function take(list, k) { return list.slice(0, k); }
+    function metricLabel() { return byTime() ? ' by time' : ''; }
 
     if (kind === 'overview') {
       card.layout = 'overview';
@@ -956,24 +1029,24 @@
       card.sections = [{ heading: 'Top artists', items: take(items(artistItems(stats)), 5) }];
       card.footRight = '';
     } else if (kind === 'artists') {
-      card.title = 'Top ' + count + ' artists';
+      card.title = 'Top ' + count + ' artists' + metricLabel();
       card.sections = [{ heading: null, items: take(items(artistItems(stats)), count) }];
     } else if (kind === 'tracks') {
-      card.title = 'Top ' + count + ' tracks';
+      card.title = 'Top ' + count + ' tracks' + metricLabel();
       card.sections = [{ heading: null, items: take(items(trackItems(stats)), count) }];
     } else if (kind === 'albums') {
-      card.title = 'Top ' + count + ' albums';
+      card.title = 'Top ' + count + ' albums' + metricLabel();
       card.sections = [{ heading: null, items: take(items(albumItems(stats)), count) }];
     } else if (kind === 'artistsTracks') {
       card.layout = 'split';
-      card.title = 'Artists and tracks';
+      card.title = 'Artists and tracks' + metricLabel();
       card.sections = [
         { heading: 'Artists', items: take(items(artistItems(stats)), count) },
         { heading: 'Tracks', items: take(items(trackItems(stats)), count) }
       ];
     } else if (kind === 'albumsArtists') {
       card.layout = 'split';
-      card.title = 'Albums and artists';
+      card.title = 'Albums and artists' + metricLabel();
       card.sections = [
         { heading: 'Albums', items: take(items(albumItems(stats)), count) },
         { heading: 'Artists', items: take(items(artistItems(stats)), count) }
@@ -1139,20 +1212,26 @@
     );
   }
 
+  function rankSub(base) {
+    if (!byTime()) return base;
+    var note = 'Ranked by minutes listened.';
+    return base ? note + ' ' + base : note;
+  }
+
   function panelArtists(stats) {
     if (!stats.topArtists.length) return [h('p', { class: 'pending', text: 'No artists in this range.' })];
-    return [card('Most played artists', artistSub(), paginated(artistItems(stats), 'artists'))];
+    return [card('Most played artists', rankSub(artistSub()), paginated(artistItems(stats), 'artists'))];
   }
 
   function panelTracks(stats) {
     if (!stats.topTracks.length) return [h('p', { class: 'pending', text: 'No tracks in this range.' })];
-    return [card('Most played tracks', null, paginated(trackItems(stats), 'tracks'))];
+    return [card('Most played tracks', rankSub(null), paginated(trackItems(stats), 'tracks'))];
   }
 
   function panelAlbums(stats) {
     if (!stats.topAlbums.length) return [h('p', { class: 'pending', text: 'No albums in this range.' })];
     var sub = state.settings.consolidateSingles ? 'Singles are counted under their album, and single-only releases are hidden.' : null;
-    return [card('Most played albums', sub, paginated(albumItems(stats), 'albums'))];
+    return [card('Most played albums', rankSub(sub), paginated(albumItems(stats), 'albums'))];
   }
 
   function panelFeatures(stats) {
