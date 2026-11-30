@@ -38,12 +38,13 @@
     songIndex: new Map(),
     stats: null,
     meta: null,
-    settings: { feats: true, featureDisplay: 'combined', consolidateSingles: false },
+    settings: { feats: true, featureDisplay: 'combined', consolidateSingles: false, durationTop: 30 },
     mappings: [],
     artistMerges: [],
     range: { mode: 'all' },
     tab: 'overview',
-    page: {}
+    page: {},
+    durationNotice: ''
   };
 
   // Saved preferences (feature toggle, feature display and manual relationships).
@@ -56,6 +57,9 @@
           state.settings.featureDisplay = saved.settings.featureDisplay;
         }
         state.settings.consolidateSingles = saved.settings.consolidateSingles === true;
+        if (isFinite(saved.settings.durationTop) && saved.settings.durationTop > 0) {
+          state.settings.durationTop = Math.min(200, Math.round(saved.settings.durationTop));
+        }
       }
       if (Array.isArray(saved.mappings)) state.mappings = saved.mappings;
       if (Array.isArray(saved.artistMerges)) state.artistMerges = saved.artistMerges;
@@ -945,6 +949,9 @@
       if (stats.withDate && stats.peakDay) {
         cells.push({ value: num(stats.peakDay.count), label: 'busiest day' });
       }
+      if (stats.minutes && stats.minutes.seconds > 0) {
+        cells.push({ value: fmtSpanShort(stats.minutes.seconds), label: 'listened' });
+      }
       card.summary = { total: num(total), totalLabel: 'scrobbles', cells: cells };
       card.sections = [{ heading: 'Top artists', items: take(items(artistItems(stats)), 5) }];
       card.footRight = '';
@@ -1012,12 +1019,124 @@
         ])
       ])));
     }
-    nodes.push(card(
-      'Minutes listened',
-      'Coming soon: track durations from MusicBrainz (one request per second, cached).',
-      h('p', { class: 'pending', text: 'Not implemented yet' })
-    ));
+    nodes.push(minutesCard(stats));
     return nodes;
+  }
+
+  /* Minutes listened */
+
+  function fmtSpan(seconds) {
+    var total = Math.round(seconds / 60);
+    var h = Math.floor(total / 60);
+    var m = total - h * 60;
+    if (!h) return m + ' min';
+    return m ? num(h) + ' h ' + m + ' min' : num(h) + ' h';
+  }
+
+  // The share card has one line per figure, so hours alone read better there.
+  function fmtSpanShort(seconds) {
+    var total = Math.round(seconds / 60);
+    return total >= 60 ? num(Math.round(total / 60)) + ' h' : total + ' min';
+  }
+
+  function minutesCard(stats) {
+    var top = state.settings.durationTop;
+    var list = stats.topTracks.slice(0, top);
+    var missing = list.filter(function (t) { return !SS.durations.get(t.key); });
+    var m = stats.minutes;
+    var nodes = [];
+
+    if (m) {
+      var totalPlays = m.measuredPlays + m.estimatedPlays;
+      var covered = m.estimatedPlays
+        ? num(m.measuredPlays) + ' of ' + num(totalPlays) + ' scrobbles use a real duration'
+        : num(totalPlays) + ' scrobbles, all with a real duration';
+      var estimated = m.estimatedPlays
+        ? num(m.artistPlays) + ' estimated from the artist, ' + num(m.overallPlays) + ' from the overall average'
+        : 'Nothing is estimated here';
+      nodes.push(h('div', { class: 'facts' }, [
+        h('div', { class: 'fact' }, [
+          h('span', { class: 'fact-value', text: fmtSpan(m.seconds) }),
+          h('span', { class: 'fact-label', text: 'listened' }),
+          h('span', { class: 'fact-sub', text: covered })
+        ]),
+        h('div', { class: 'fact' }, [
+          h('span', { class: 'fact-value', text: Math.round(m.coverage * 100) + '%' }),
+          h('span', { class: 'fact-label', text: 'from real durations' }),
+          h('span', { class: 'fact-sub', text: estimated })
+        ])
+      ]));
+    } else {
+      nodes.push(h('p', { class: 'pending', text: 'No durations looked up yet for this range.' }));
+    }
+
+    var topInput = h('input', {
+      type: 'number', class: 'num-input', min: '1', max: '200', step: '1',
+      value: String(top), 'aria-label': 'Number of top tracks to look up'
+    });
+    topInput.addEventListener('change', function () {
+      var v = Math.round(Number(topInput.value));
+      if (!isFinite(v) || v < 1) v = 30;
+      v = Math.min(v, 200);
+      topInput.value = String(v);
+      if (v !== state.settings.durationTop) {
+        state.settings.durationTop = v;
+        persist();
+        recompute();
+      }
+    });
+
+    var progress = h('span', { class: 'control-hint', text: state.durationNotice || '' });
+    var btn = h('button', { type: 'button', class: 'btn' });
+
+    if (!list.length) {
+      btn.textContent = 'Nothing to look up';
+      btn.disabled = 'disabled';
+    } else if (!missing.length) {
+      btn.textContent = 'Top tracks already looked up';
+      btn.disabled = 'disabled';
+    } else {
+      btn.textContent = 'Look up ' + num(missing.length) + ' duration' + (missing.length === 1 ? '' : 's');
+    }
+
+    btn.addEventListener('click', function () {
+      if (btn.disabled) return;
+      var pending = list.filter(function (t) { return !SS.durations.get(t.key); }).map(function (t) {
+        return { key: t.key, artist: t.artist, title: t.title };
+      });
+      if (!pending.length) return;
+      btn.disabled = 'disabled';
+      progress.textContent = 'Looking up 0 of ' + num(pending.length) + '...';
+      SS.durations.fetchMany(pending, {
+        onProgress: function (p) {
+          progress.textContent = 'Looking up ' + num(p.done) + ' of ' + num(p.total) + '...';
+        }
+      }).then(function (res) {
+        var note = 'Looked up ' + num(res.found) + ' of ' + num(res.lookedUp) + ' durations.';
+        if (res.missing) note += ' ' + num(res.missing) + ' had no match and are estimated.';
+        recompute(note);
+      }, function () {
+        progress.textContent = 'Could not reach Deezer. Check the connection and try again.';
+        btn.disabled = null;
+      });
+    });
+
+    nodes.push(h('div', { class: 'control' }, [
+      h('span', { class: 'control-label', text: 'Top tracks to look up' }),
+      topInput,
+      btn,
+      progress
+    ]));
+    nodes.push(h('p', {
+      class: 'control-hint',
+      text: 'Only the track title and artist are sent to Deezer, and only when you press the button.'
+    }));
+
+    return card(
+      'Minutes listened',
+      'Durations come from Deezer for the top tracks you choose. The rest is estimated from the artist average, or from the overall average when the artist has three tracks or fewer among them.',
+      h('div', { class: 'minutes-body' }, nodes)
+    );
   }
 
   function panelArtists(stats) {
@@ -1130,13 +1249,16 @@
       artistMap: buildArtistMap(),
       albumMap: state.settings.consolidateSingles ? state.albumConsolidation : null,
       albumVersions: state.settings.consolidateSingles ? state.albumVersions : null,
-      hideSingles: state.settings.consolidateSingles === true
+      hideSingles: state.settings.consolidateSingles === true,
+      durations: SS.durations ? SS.durations.map() : null,
+      durationTop: state.settings.durationTop
     };
   }
 
-  function recompute() {
+  function recompute(notice) {
     if (!state.parsed) return;
     allTimeCache = null;
+    state.durationNotice = notice || '';
     statusEl.textContent = 'Recalculating...';
     setTimeout(function () {
       var t0 = performance.now();

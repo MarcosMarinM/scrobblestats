@@ -510,7 +510,8 @@ main {
   gap: 6px;
 }
 
-.page-input {
+.page-input,
+.num-input {
   width: 64px;
   background: var(--paper-2);
   color: var(--ink);
@@ -521,6 +522,18 @@ main {
   font-size: 0.85rem;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+.num-input {
+  width: 72px;
+}
+
+.minutes-body > .control {
+  margin-top: 16px;
+}
+
+.minutes-body > .control-hint {
+  margin: 8px 0 0;
 }
 
 .card {
@@ -941,6 +954,7 @@ footer {
   .controls input[type='date'],
   .controls input[type='month'],
   .page-input,
+  .num-input,
   .share select {
     font-size: 1rem;
   }

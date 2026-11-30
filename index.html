@@ -33,7 +33,7 @@
         </span>
         <span class="dz-title">Drop your Last.fm CSV here</span>
         <span class="dz-sub">or <span class="dz-cta">choose a file</span></span>
-        <span class="privacy">Everything runs in your browser. Nothing is uploaded.</span>
+        <span class="privacy">Your CSV never leaves your browser.</span>
       </label>
       <input id="file" type="file" accept=".csv,.txt,text/csv" hidden />
 
@@ -45,13 +45,14 @@
     <footer>
       <p>
         Built for Last.fm. Features are shared between artists, and you can switch that off or
-        correct it by hand. Track minutes from MusicBrainz are coming soon.
+        correct it by hand. Track durations are looked up from Deezer only when you ask for them.
       </p>
     </footer>
 
     <script src="js/text.js"></script>
     <script src="js/csv.js"></script>
     <script src="js/artists.js"></script>
+    <script src="js/durations.js"></script>
     <script src="js/stats.js"></script>
     <script src="js/share.js"></script>
     <script src="js/app.js"></script>

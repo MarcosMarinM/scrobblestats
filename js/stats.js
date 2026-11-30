@@ -157,11 +157,93 @@
     return map;
   }
 
+  // Durations are only looked up for the top tracks, so the rest is estimated. A track
+  // borrows the average of its artist when that artist has more than three tracks among
+  // those top tracks, otherwise the average of every measured track.
+  var MIN_ARTIST_DURATION_TRACKS = 3;
+
+  /**
+   * @param {Array} tracks     every track of the period, most played first
+   * @param {Map} durations    trackKey to seconds
+   * @param {number} topCount  size of the top window whose durations were looked up
+   * @returns {Object|null}    total seconds plus how much of it is measured
+   */
+  function estimateMinutes(tracks, durations, topCount) {
+    if (!durations || !durations.size || !tracks.length) return null;
+    var top = tracks.slice(0, Math.max(0, topCount));
+    var topKeys = new Set();
+    top.forEach(function (t) { topKeys.add(t.key); });
+    var artistSums = new Map();
+    var measuredCount = 0;
+    var measuredSum = 0;
+    var topMeasured = 0;
+
+    // The overall average uses every track with a known duration, including cached ones
+    // that are outside the current top. The artist averages only use the top tracks, since
+    // that is the set the rule is defined on.
+    tracks.forEach(function (t) {
+      var sec = durations.get(t.key);
+      if (!(sec > 0)) return;
+      measuredCount++;
+      measuredSum += sec;
+      if (!topKeys.has(t.key)) return;
+      topMeasured++;
+      var akey = artistKey(t.artists[0] || t.artist);
+      var entry = artistSums.get(akey);
+      if (!entry) { entry = { sum: 0, count: 0 }; artistSums.set(akey, entry); }
+      entry.sum += sec;
+      entry.count++;
+    });
+
+    if (!measuredCount) return null;
+    var overallMean = measuredSum / measuredCount;
+
+    var measuredSeconds = 0;
+    var measuredPlays = 0;
+    var estimatedSeconds = 0;
+    var estimatedPlays = 0;
+    var artistPlays = 0;
+    var overallPlays = 0;
+
+    tracks.forEach(function (t) {
+      var sec = durations.get(t.key);
+      if (sec > 0) {
+        measuredSeconds += sec * t.plays;
+        measuredPlays += t.plays;
+        return;
+      }
+      var entry = artistSums.get(artistKey(t.artists[0] || t.artist));
+      var useArtist = entry && entry.count > MIN_ARTIST_DURATION_TRACKS;
+      var mean = useArtist ? entry.sum / entry.count : overallMean;
+      estimatedSeconds += mean * t.plays;
+      estimatedPlays += t.plays;
+      if (useArtist) artistPlays += t.plays;
+      else overallPlays += t.plays;
+    });
+
+    var plays = measuredPlays + estimatedPlays;
+    return {
+      seconds: measuredSeconds + estimatedSeconds,
+      measuredSeconds: measuredSeconds,
+      estimatedSeconds: estimatedSeconds,
+      measuredPlays: measuredPlays,
+      estimatedPlays: estimatedPlays,
+      artistPlays: artistPlays,
+      overallPlays: overallPlays,
+      measuredTracks: measuredCount,
+      topMeasured: topMeasured,
+      topCount: top.length,
+      coverage: plays ? measuredPlays / plays : 0
+    };
+  }
+
   /**
    * @param {Array} scrobbles
    * @param {Object} [options]
    * @param {boolean} [options.feats=true]  Attribute features automatically.
    * @param {Map} [options.mapping]          trackKey to array of artist names added by hand.
+   * @param {Map} [options.durations]        trackKey to seconds, looked up from Deezer.
+   * @param {number} [options.durationTop]   how many top tracks those durations cover.
    */
   function computeStats(scrobbles, options) {
     options = options || {};
@@ -354,6 +436,7 @@
       avgPerActiveDay: dayCounts.size ? total / dayCounts.size : 0,
       longestStreak: streak,
       peakDay: peakDay,
+      minutes: estimateMinutes(trackList, options.durations, options.durationTop || 30),
       topArtists: artistList,
       topTracks: trackList,
       topAlbums: albumList,

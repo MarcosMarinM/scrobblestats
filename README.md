@@ -1,7 +1,8 @@
 # ScrobbleStats
 
 A web app that turns a Last.fm scrobble CSV into Spotify Wrapped style listening stats.
-Everything runs in your browser, so no data is uploaded anywhere.
+The CSV is processed in your browser and never uploaded. Track durations can be looked up from
+Deezer when you ask for them.
 
 ## What makes it different
 
@@ -9,7 +10,8 @@ Everything runs in your browser, so no data is uploaded anywhere.
    counts for **both Mariita and Pepito**. The overall total is **not** duplicated: each play
    counts once as a total and once for each credited artist in the rankings. You can **switch the
    automatic attribution off** and **correct it by hand** (see below).
-2. **Minutes listened** (coming soon) using track durations from MusicBrainz. See *Pending*.
+2. **Minutes listened**, from track durations looked up on demand. Only the top tracks you choose
+   are looked up; the rest is estimated from the artist average or the overall average.
 
 ## Usage
 
@@ -71,6 +73,10 @@ main artists, features detected in the title or the artist field, relationships 
 and artists you unified. "Diss Gacha feat. Low-Red" and "A & B" read as "Diss Gacha, Low-Red" and
 "A, B".
 
+The Overview tab also has a **Minutes listened** card. Choose how many top tracks to look up,
+press the button, and the card shows the total time with how much of it comes from real durations.
+The rest is estimated, as described under *Minutes listened* below.
+
 **Create share image** turns the current view into a story sized poster (1080 by 1920) that you can
 save as a PNG and post. You choose what it shows (Overview, Top artists, Top tracks, Top albums,
 Artists and tracks, or Albums and artists), how many items (5, 10, 15, 20 or 25), the range (this
@@ -100,6 +106,7 @@ styles.css             Styles
 js/text.js             Text normalisation (comparison keys, feature stripping, title parts)
 js/csv.js              CSV parsing, column and date detection
 js/artists.js          Artist attribution (main artists, features and manual extras)
+js/durations.js        Track durations: Deezer lookup over JSONP and the local cache
 js/stats.js            Wrapped style aggregations
 js/share.js            Share image: 1080 by 1920 canvas card and options dialog
 js/app.js              UI: file loading, controls and rendering
@@ -117,14 +124,19 @@ share the `window.SS` namespace, loaded in order from `index.html`. The logic is
    `main` branch and the `/ (root)` folder.
 3. The app will be available at `https://<user>.github.io/scrobblestats/`.
 
-## Pending: minutes with MusicBrainz
+## Minutes listened
 
-The minutes calculation will query
-`GET https://musicbrainz.org/ws/2/recording?query=recording:"<title>" AND artist:"<artist>"&fmt=json`
-and read the `length` field (in milliseconds) of each recording. Things to keep in mind:
+Durations are looked up on demand from the Overview tab. The number of top tracks is configurable,
+30 by default, and applies to the period selected at that moment.
 
-- The API is free for non commercial use and **has CORS enabled**, so it can be called from the
-  browser.
-- It allows **one request per second per IP**, so the app has to deduplicate tracks, cache results
-  in `localStorage` or `IndexedDB`, and retry with backoff when it gets a `503`.
-- The "Minutes listened" section is already reserved in the interface.
+- Only the tracks ranked up to that number are looked up, one request at a time with a short pause.
+  A lookup sends only the track title and artist to Deezer, and only when you press the button.
+- Durations are cached in `localStorage`, so changing the period or reloading the page does not
+  query them again.
+- Every other play is estimated. A track uses the average duration of its artist when that artist
+  has more than three tracks among the looked up set; otherwise it uses the average of every
+  looked up track.
+- The card shows how much of the total comes from real durations and how much is estimated.
+
+Deezer does not send CORS headers, so requests use JSONP: a script tag with a callback, which also
+works over `file://` and needs no key.
