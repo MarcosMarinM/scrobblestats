@@ -44,7 +44,8 @@
     range: { mode: 'all' },
     tab: 'overview',
     page: {},
-    durationNotice: ''
+    durationNotice: '',
+    artNotice: ''
   };
 
   // Saved preferences (feature toggle, feature display and manual relationships).
@@ -1007,6 +1008,81 @@
     function take(list, k) { return list.slice(0, k); }
     function metricLabel() { return byTime() ? ' by time' : ''; }
 
+    // The Wrapped style wants a hero, two rankings side by side and a stat grid. These live
+    // in their own fields so the classic layouts below can keep their own sections.
+    var known = stats.minutes && stats.minutes.seconds > 0;
+    var artistsBy = byTime() ? stats.artistsByTime : stats.topArtists;
+    var tracksBy = byTime() ? stats.tracksByTime : stats.topTracks;
+    var albumsBy = byTime() ? stats.albumsByTime : stats.topAlbums;
+
+    // Which artwork leads the card: the artist for artist cards, the track's cover for
+    // track cards, the album cover for album cards.
+    var artKind = kind === 'tracks' ? 'track' : (kind === 'albums' || kind === 'albumsArtists') ? 'album' : 'artist';
+    var D = SS.durations;
+    function artFor(kindName, item) {
+      if (!D || !D.art || !item) return null;
+      // A track's own cover is cached when its duration is looked up. Until that happens the
+      // track falls back to its album cover, so the card is not left without artwork.
+      if (kindName === 'track') {
+        return D.art(D.trackArtKey(item.key)) || D.art(D.albumArtKey(item.artist, item.album));
+      }
+      if (kindName === 'album') return D.art(D.albumArtKey(item.artist, item.album));
+      return D.art(D.artistArtKey(item.name));
+    }
+
+    var leadItem = artKind === 'track' ? tracksBy[0] : artKind === 'album' ? albumsBy[0] : artistsBy[0];
+    var leadName = leadItem
+      ? (artKind === 'track' ? leadItem.title : artKind === 'album' ? leadItem.album : leadItem.name)
+      : '';
+    var leadLabel = artKind === 'track' ? 'your top track' : artKind === 'album' ? 'your top album' : 'your top artist';
+
+    card.wrapped = {
+      hero: leadItem
+        ? { value: leadName, label: leadLabel }
+        : { value: num(total), label: 'scrobbles in this range' },
+      imageUrl: leadItem ? artFor(artKind, leadItem) : null,
+      // Plays and minutes together, and no total album count.
+      cells: [
+        { value: num(total), label: 'scrobbles' },
+        known ? { value: num(Math.round(stats.minutes.seconds / 60)), label: 'minutes listened' } : null,
+        { value: num(stats.uniqueArtists), label: 'artists' },
+        { value: num(stats.uniqueTracks), label: 'tracks' },
+        { value: num(stats.activeDays), label: 'days with music' }
+      ].filter(Boolean)
+    };
+
+    // Both figures on every row: plays first, then minutes. No artwork in the rows: the
+    // cover lives at the top of the card and the ranking stays a clean list.
+    function both(a) {
+      return playsLabel(a.plays) + (known ? ' | ' + fmtMinutesOf(a.seconds) : '');
+    }
+
+    // `sub` is optional per item so a track row can set its artist apart in the drawing.
+    function wrappedCol(heading, list, kindName, labelOf, extraOf) {
+      return {
+        heading: heading,
+        items: list.slice(0, 10).map(function (x, i) {
+          var item = { label: labelOf(x), sub: both(x) };
+          if (extraOf) extraOf(x, item);
+          return item;
+        })
+      };
+    }
+    var artistCol = wrappedCol('Top artists', artistsBy, 'artist', function (a) { return a.name; });
+    var trackCol = wrappedCol('Top tracks', tracksBy, 'track',
+      function (t) { return t.title; },
+      function (t, item) { item.artist = t.artists.join(', '); });
+    var albumCol = wrappedCol('Top albums', albumsBy, 'album',
+      function (a) { return a.album; },
+      function (a, item) { item.artist = a.artist; });
+
+    // A single full width column for the artist, track and album cards, so ten entries fit
+    // at a readable size. The combined cards keep the two column layout.
+    if (kind === 'artists') card.wrapped.sections = [artistCol];
+    else if (kind === 'tracks') card.wrapped.sections = [trackCol];
+    else if (kind === 'albums') card.wrapped.sections = [albumCol];
+    else if (kind === 'albumsArtists') card.wrapped.sections = [albumCol, artistCol];
+    else card.wrapped.sections = [artistCol, trackCol];
     if (kind === 'overview') {
       card.layout = 'overview';
       card.title = 'Your listening';
@@ -1200,9 +1276,68 @@
       btn,
       progress
     ]));
+
+    // Cover art for the Wrapped styles: the top artist, the top album covers and the top
+    // tracks' own covers. Only URLs are stored, never the images.
+    var artArtists = stats.topArtists.slice(0, 5).map(function (a) {
+      return { key: SS.durations.artistArtKey(a.name), name: a.name };
+    });
+    var artAlbums = stats.topAlbums.slice(0, 5).map(function (a) {
+      return { key: SS.durations.albumArtKey(a.artist, a.album), name: a.album, artist: a.artist };
+    });
+    // A track's cover comes from a lookup of its own, independent of whether its duration
+    // was measured already. Every top track without artwork belongs here.
+    var artTracks = stats.topTracks.slice(0, 10).map(function (t) {
+      return { key: t.key, artist: t.artist, title: t.title };
+    });
+    var missingArt = artArtists.concat(artAlbums).filter(function (it) {
+      return SS.durations.art(it.key) === null;
+    });
+    var missingTrackArt = artTracks.filter(function (t) {
+      return SS.durations.art(SS.durations.trackArtKey(t.key)) === null;
+    });
+    var artProgress = h('span', { class: 'control-hint', text: state.artNotice || '' });
+    var artBtn = h('button', { type: 'button', class: 'btn' });
+    var artTotal = missingArt.length + missingTrackArt.length;
+    if (!artTotal) {
+      artBtn.textContent = 'Cover art already looked up';
+      artBtn.disabled = 'disabled';
+    } else {
+      artBtn.textContent = 'Look up ' + num(artTotal) + ' cover' + (artTotal === 1 ? '' : 's');
+    }
+    artBtn.addEventListener('click', function () {
+      if (artBtn.disabled) return;
+      artBtn.disabled = 'disabled';
+      artProgress.textContent = 'Looking up covers...';
+      var totalFound = 0;
+      SS.durations.fetchArt(artArtists, 'artist').then(function (a) {
+        totalFound += a.found;
+        artProgress.textContent = 'Looking up covers... ' + num(totalFound);
+        return SS.durations.fetchArt(artAlbums, 'album');
+      }).then(function (b) {
+        totalFound += b.found;
+        artProgress.textContent = 'Looking up covers... ' + num(totalFound);
+        // Looks up the top tracks' own covers. Runs whether or not their duration is
+        // already known, so a cached measurement never blocks the artwork.
+        return SS.durations.fetchTrackArt(missingTrackArt);
+      }).then(function (c) {
+        totalFound += c.found;
+        state.artNotice = 'Found ' + num(totalFound) + ' of ' + num(artTotal) + ' covers.';
+        recompute(state.artNotice);
+      }, function () {
+        artProgress.textContent = 'Could not reach Deezer. Check the connection and try again.';
+        artBtn.disabled = null;
+      });
+    });
+
+    nodes.push(h('div', { class: 'control' }, [
+      h('span', { class: 'control-label', text: 'Cover art for the Wrapped styles' }),
+      artBtn,
+      artProgress
+    ]));
     nodes.push(h('p', {
       class: 'control-hint',
-      text: 'Only the track title and artist are sent to Deezer, and only when you press the button.'
+      text: 'Only the track title and artist are sent to Deezer, and only when you press a button.'
     }));
 
     return card(

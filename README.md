@@ -86,10 +86,17 @@ carrying both totals.
 **Create share image** turns the current view into a story sized poster (1080 by 1920) that you can
 save as a PNG and post. You choose what it shows (Overview, Top artists, Top tracks, Top albums,
 Artists and tracks, or Albums and artists), how many items (5, 10, 15, 20 or 25), the range (this
-range or all time) and the style (Paper, Ink or Red). Track entries carry their artists there too:
-the credit sits under the title when the row has room for it, and joins the title as "Title by
-Artist" when it does not. The image is drawn on a canvas in your browser, so it works
-the same offline and nothing is uploaded.
+range or all time) and the style. Paper, Ink and Red use the editorial layouts described below.
+Wrapped and Wrapped light use a different composition modelled on the year end cards: a cover with
+your top artist, your top track or your top album, a ranking of ten rows in large type, and a
+compact strip of figures with scrobbles, minutes listened, artists, tracks and days with music. The
+Artist, Track and Album cards each get a single full width column; "Artists and tracks" and
+"Albums and artists" keep two columns of ten. Every row shows both figures, plays and minutes, and
+a track row puts its artist underneath in grey. Artwork appears only on the cover at the top, never
+next to the first row. There are no genres to use, so the cover leads with whichever list the card
+is about. Track entries carry their artists there too: the credit sits under the title when the row
+has room for it, and joins the title as "Title by Artist" when it does not. The image is drawn on a
+canvas in your browser, so it works the same offline and nothing is uploaded.
 
 ## CSV format
 
@@ -149,3 +156,28 @@ Durations are looked up on demand from the Overview tab. The number of top track
 
 Deezer does not send CORS headers, so requests use JSONP: a script tag with a callback, which also
 works over `file://` and needs no key.
+
+## Cover art
+
+The Wrapped styles can show real artwork on the cover: the top artist, the top track's release or
+the top album, depending on the card. Press **Look up covers** in the Minutes card.
+
+- The cover leads with your top artist, your top track or your top album, whichever the image is
+  about. Track and album cards use the release cover, artist cards use the artist photo.
+- Artist photos and album covers both come from Deezer.
+- A track's cover is looked up on its own, whether or not its duration was measured already, so
+  a cached duration never blocks the artwork. The single's cover is used when Deezer has a release
+  named after the track, so a song heard from a compilation still carries its own artwork. The
+  track search alone is not enough: a song released as a single is often only listed inside its
+  album there, so the album search is used to find the release and its record type. Remixes, live
+  takes and covers are skipped, since their artwork is not the one being listened to.
+- Album rows show the artist under the album name, and track rows do the same.
+- Some names are pinned to one exact record, because Deezer files several artists under the same
+  name. `Angie` resolves to the Italian artist (`272463892`), and her picture is pinned to one
+  image URL rather than Deezer's. The list is `ARTIST_OVERRIDES` in `js/durations.js`; a `photo`
+  field on an entry wins over anything looked up.
+- Only the image URL is cached in `localStorage`, never the bytes.
+- Images are loaded with `crossOrigin`, and both sources allow it: Deezer's CDN and Spotify's send
+  `access-control-allow-origin: *`, so the canvas is not tainted and the PNG can still be exported.
+- When an image cannot be found or loaded, the cover falls back to the flat colour block with the
+  decorative shapes, so the card always renders.

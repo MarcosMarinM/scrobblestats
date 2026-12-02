@@ -963,6 +963,10 @@ footer {
     width: 100%;
   }
 
+  .seg {
+    flex-wrap: wrap;
+  }
+
   .share select {
     min-width: 0;
     width: 100%;

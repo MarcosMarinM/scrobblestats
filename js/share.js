@@ -28,6 +28,20 @@
       bg: '#b3271d', ink: '#fbeee9', muted: '#e7bcb4',
       line: '#c9645c', rule: '#fbeee9', kicker: '#fbeee9',
       accent: '#fbeee9', track: '#a8211a', feature: '#f2cf8f'
+    },
+    wrapped: {
+      layout: 'wrapped',
+      bg: '#121212', ink: '#f7f7f2', muted: '#a4a49d',
+      line: '#2d2d2c', rule: '#f7f7f2', kicker: '#1ed760',
+      accent: '#1ed760', track: '#242424', feature: '#7be8a6',
+      hero: '#1ed760', heroInk: '#0d0f0d'
+    },
+    wrappedLight: {
+      layout: 'wrapped',
+      bg: '#f2eee3', ink: '#14120c', muted: '#6f6657',
+      line: '#d8d0bd', rule: '#14120c', kicker: '#b88b12',
+      accent: '#e3b32a', track: '#e5dcc8', feature: '#a97f0e',
+      hero: '#f4c542', heroInk: '#14120c'
     }
   };
 
@@ -435,7 +449,314 @@
     }
   }
 
+  // Wrapped style: a full bleed cover made of flat colour and shapes, two ranking columns
+  // and a grid of figures at the bottom. Modelled on the real Wrapped cards, with the top
+  // artist as the cover because there are no photos to use.
+  function drawWrapped(c, card, t) {
+    var x = M;
+    var w = card.wrapped || {};
+
+    c.fillStyle = t.bg;
+    c.fillRect(0, 0, W, H);
+
+    // Confetti and rings around the cover.
+    c.save();
+    c.globalAlpha = 0.5;
+    c.fillStyle = t.accent;
+    for (var gx = 0; gx < 2; gx++) {
+      for (var gy = 0; gy < 7; gy++) {
+        c.beginPath();
+        c.arc(38 + gx * 36, 220 + gy * 36, 6, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    for (var gx2 = 0; gx2 < 2; gx2++) {
+      for (var gy2 = 0; gy2 < 4; gy2++) {
+        c.beginPath();
+        c.arc(W - 40 - gx2 * 36, 1660 + gy2 * 36, 6, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    c.globalAlpha = 0.35;
+    c.strokeStyle = t.accent;
+    c.lineWidth = 5;
+    c.beginPath();
+    c.arc(W + 70, 380, 250, Math.PI * 0.55, Math.PI * 1.45);
+    c.stroke();
+    c.beginPath();
+    c.arc(-50, 1500, 220, Math.PI * 1.55, Math.PI * 0.45);
+    c.stroke();
+    c.restore();
+
+    c.textBaseline = 'top';
+    c.textAlign = 'start';
+    c.globalAlpha = 1;
+
+    // Cover block: the artwork when there is one, otherwise the flat colour it falls back to.
+    // Kept low so ten ranked rows fit underneath.
+    var coverY = M;
+    var coverH = 440;
+    var coverW = CW;
+    var art = card.wrapped && card.wrapped.image;
+    if (art) {
+      // Flat colour behind, then the artwork as a square in the middle. A square keeps the
+      // whole picture: a wide crop cuts faces out of artist photos.
+      c.fillStyle = t.hero || t.accent;
+      c.fillRect(x, coverY, coverW, coverH);
+
+      var side = Math.min(coverW, coverH);
+      var sw = art.width || side;
+      var sh = art.height || side;
+      var box = side;
+      var scale = Math.max(box / sw, box / sh);
+      var dw = sw * scale;
+      var dh = sh * scale;
+      var imgX = x + (coverW - box) / 2;
+      var imgY = coverY + (coverH - box) / 2;
+      c.save();
+      c.beginPath();
+      c.rect(imgX, imgY, box, box);
+      c.clip();
+      try {
+        c.drawImage(art, imgX, imgY, dw, dh);
+      } catch (e) { /* the colour block stays visible */ }
+      c.restore();
+
+      // Darken the lower half so the name stays readable.
+      var shade = c.createLinearGradient(0, coverY + coverH * 0.5, 0, coverY + coverH);
+      if (shade) {
+        shade.addColorStop(0, 'rgba(0,0,0,0)');
+        shade.addColorStop(1, 'rgba(0,0,0,0.85)');
+        c.fillStyle = shade;
+        c.fillRect(x, coverY + coverH * 0.5, coverW, coverH * 0.5);
+      }
+    } else {
+      c.fillStyle = t.hero || t.accent;
+      c.fillRect(x, coverY, coverW, coverH);
+
+      c.save();
+      c.beginPath();
+      c.rect(x, coverY, coverW, coverH);
+      c.clip();
+      c.fillStyle = t.heroInk || t.ink;
+      c.globalAlpha = 0.12;
+      c.beginPath();
+      c.arc(x + CW - 10, coverY + 90, 230, 0, Math.PI * 2);
+      c.fill();
+      c.beginPath();
+      c.arc(x + 70, coverY + coverH + 30, 250, 0, Math.PI * 2);
+      c.fill();
+      c.globalAlpha = 0.3;
+      c.strokeStyle = t.heroInk || t.ink;
+      c.lineWidth = 8;
+      c.beginPath();
+      c.arc(x + CW * 0.8, coverY + coverH * 0.38, 130, 0, Math.PI * 2);
+      c.stroke();
+      c.beginPath();
+      c.arc(x + CW * 0.72, coverY + coverH * 0.52, 200, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+      c.globalAlpha = 1;
+    }
+
+    var onArt = art ? '#f7f7f2' : (t.heroInk || t.ink);
+
+    // Cover text: the artist name, big, plus its label.
+    font(c, 700, 28, SANS);
+    c.fillStyle = onArt;
+    c.globalAlpha = 0.78;
+    spaced(c, String((w.hero && w.hero.label) || 'your top artist').toUpperCase(), x + 44, coverY + 44, 6);
+    c.globalAlpha = 1;
+
+    var heroText = (w.hero && w.hero.value) || '';
+    var heroSize = 88;
+    var heroMax = CW - 88;
+    var heroLines;
+    for (; heroSize >= 40; heroSize -= 4) {
+      font(c, 800, heroSize, SANS);
+      var packed = wrap2(c, heroText, heroMax, 2);
+      if (packed.full && packed.lines.length * heroSize * 1.02 <= coverH - 130) {
+        heroLines = packed.lines;
+        break;
+      }
+    }
+    if (!heroLines) {
+      heroSize = 40;
+      font(c, 800, heroSize, SANS);
+      heroLines = wrap2(c, heroText, heroMax, 2).lines;
+    }
+    var nameLineH = Math.round(heroSize * 1.02);
+    var nameTop = coverY + coverH - 40 - heroLines.length * nameLineH;
+    font(c, 800, heroSize, SANS);
+    c.fillStyle = onArt;
+    for (var l = 0; l < heroLines.length; l++) {
+      c.fillText(truncate(c, heroLines[l], heroMax), x + 36, nameTop + l * nameLineH);
+    }
+
+    // Range under the cover.
+    var y = coverY + coverH + 30;
+    font(c, 600, 38, SANS);
+    c.fillStyle = t.muted;
+    c.fillText(card.subtitle || '', x, y);
+    y += 38 + 26;
+
+    // Two ranking columns, like "Top Artists" beside "Top Songs". Ten rows each, so the
+    // rows size themselves to whatever vertical room is left.
+    var sections = w.sections || [];
+    if (sections.length) {
+      // One section takes the full width, two share it. Ten rows in a column is the target.
+      var gap = 56;
+      var colW = sections.length === 1 ? CW : (CW - gap) / 2;
+      var listTop = y;
+      var rows = 10;
+      // The grid below is compact now, so the lists get the room it used to take.
+      var listBottom = Math.min(H - 300, listTop + 60 + rows * 96);
+      for (var s = 0; s < sections.length && s < 2; s++) {
+        var colX = x + s * (colW + gap);
+        font(c, 700, 34, SANS);
+        c.fillStyle = t.muted;
+        c.fillText(sections[s].heading || '', colX, listTop);
+        c.fillStyle = t.line;
+        c.fillRect(colX, listTop + 48, colW, 2);
+        drawWrappedList(c, sections[s].items || [], t, colX, listTop + 72, listBottom, colW);
+      }
+      y = listBottom;
+    }
+
+    // Stat grid anchored above the footer. Deliberately small: it is supporting detail, so
+    // it sits on one row and leaves the height to the ranking.
+    var cells = w.cells || [];
+    if (cells.length) {
+      var cols = Math.min(cells.length, 5);
+      var gW = CW / cols;
+      var cellH = 104;
+      var rowsCount = Math.ceil(cells.length / cols);
+      var gridY = H - 84 - rowsCount * cellH - 18;
+      for (var i = 0; i < cells.length; i++) {
+        var cx = x + (i % cols) * gW;
+        var cy = gridY + Math.floor(i / cols) * cellH;
+        font(c, 700, 44, SANS);
+        c.fillStyle = t.ink;
+        c.fillText(cells[i].value, cx, cy);
+        font(c, 600, 20, SANS);
+        c.fillStyle = t.muted;
+        c.fillText(cells[i].label, cx, cy + 50);
+      }
+    }
+
+    // Footer. The wordmark only: the figures above already carry the totals.
+    var fy = H - 84;
+    font(c, 700, 32, SANS);
+    c.fillStyle = t.ink;
+    c.fillText('ScrobbleStats', x, fy);
+    c.fillStyle = t.accent;
+    c.fillText('.', x + c.measureText('ScrobbleStats').width, fy);
+  }
+
+  // Wrapped list: the position, the name and the figures. In a wide single column the
+  // figures sit at the right of the same line, and a track row puts its artist under the
+  // title in grey. No thumbnails: the cover belongs at the top of the card.
+  function drawWrappedList(c, items, t, x, yTop, yBottom, width) {
+    if (!items.length) return yTop;
+    var n = items.length;
+    var rowH = (yBottom - yTop) / n;
+    var wide = width > 600;
+    var numW = wide ? 84 : 68;
+    var nameSize = clamp(rowH * 0.44, 28, wide ? 52 : 46);
+    var subSize = clamp(rowH * 0.27, 22, wide ? 34 : 30);
+    var figSize = clamp(rowH * 0.27, 22, wide ? 34 : 30);
+
+    // One name size for the whole column: the largest that lets every label fit on its
+    // line. Shrinking beats ellipsising, which the style guide asks to avoid.
+    function nameRoom(it) {
+      var room = width - numW;
+      if (wide && it.sub) {
+        font(c, 600, figSize, SANS);
+        room -= c.measureText(it.sub).width + 32;
+      }
+      return room;
+    }
+    for (var size = nameSize; size > 24; size -= 2) {
+      var fits = true;
+      for (var k = 0; k < n && fits; k++) {
+        font(c, 700, size, SANS);
+        if (c.measureText(items[k].label).width > nameRoom(items[k])) fits = false;
+      }
+      if (fits) { nameSize = size; break; }
+      nameSize = size;
+    }
+
+    for (var i = 0; i < n; i++) {
+      var it = items[i];
+      var top = yTop + i * rowH;
+      var mid = top + rowH / 2;
+      var textX = x + numW;
+
+      font(c, 800, nameSize, SANS);
+      c.fillStyle = t.accent;
+      c.textAlign = 'end';
+      c.fillText(String(i + 1), x + numW - 24, mid - nameSize * 0.58);
+      c.textAlign = 'start';
+
+      // Figures on the right in the wide layout, leaving the name one clean line.
+      var rightPad = 0;
+      if (wide && it.sub) {
+        font(c, 600, figSize, SANS);
+        c.fillStyle = t.ink;
+        c.textAlign = 'end';
+        c.fillText(it.sub, x + width, mid - figSize * 0.6);
+        c.textAlign = 'start';
+        rightPad = c.measureText(it.sub).width + 32;
+      }
+
+      var nameMax = x + width - textX - rightPad;
+      var hasArtist = !!(it.artist || it.subLabel);
+
+      if (wide && !hasArtist) {
+        font(c, 700, nameSize, SANS);
+        c.fillStyle = t.ink;
+        c.fillText(truncate(c, it.label, nameMax), textX, mid - nameSize * 0.58);
+        continue;
+      }
+
+      if (wide && hasArtist) {
+        // Title on the first line, artist in grey under it. The second line starts after
+        // the title's full height, not after its point size, or the two overlap.
+        var titleH = Math.round(nameSize * 1.18);
+        var blockH = titleH + Math.round(subSize * 1.2);
+        var blockTop = mid - blockH / 2;
+        font(c, 700, nameSize, SANS);
+        c.fillStyle = t.ink;
+        c.fillText(truncate(c, it.label, nameMax), textX, blockTop);
+        font(c, 500, subSize, SANS);
+        c.fillStyle = t.muted;
+        c.fillText(truncate(c, it.subLabel || it.artist, nameMax), textX, blockTop + titleH);
+        continue;
+      }
+
+      font(c, 700, nameSize, SANS);
+      c.fillStyle = t.ink;
+      var baseY = mid - nameSize * 0.58;
+      c.fillText(truncate(c, it.label, nameMax), textX, baseY);
+      var line = it.subLabel || it.sub;
+      if (line) {
+        font(c, 500, subSize, SANS);
+        c.fillStyle = t.muted;
+        c.fillText(truncate(c, line, nameMax), textX, baseY + nameSize * 1.06);
+      }
+    }
+    return yTop + n * rowH;
+  }
+
   function drawCard(c, card, t) {
+    if (t.layout === 'wrapped') {
+      c.save();
+      c.fillStyle = t.bg;
+      c.fillRect(0, 0, W, H);
+      drawWrapped(c, card, t);
+      c.restore();
+      return;
+    }
     c.save();
     c.textBaseline = 'top';
     c.textAlign = 'start';
@@ -598,8 +919,12 @@
           { value: 'current', label: 'This range' }, { value: 'all', label: 'All time' }
         ], function () { return st.range; }, function (v) { st.range = v; })),
         fieldGroup('Style', segmented('Style', [
-          { value: 'paper', label: 'Paper' }, { value: 'ink', label: 'Ink' }, { value: 'red', label: 'Red' }
-        ], function () { return st.theme; }, function (v) { st.theme = v; }))
+          { value: 'paper', label: 'Paper' }, { value: 'ink', label: 'Ink' }, { value: 'red', label: 'Red' },
+          { value: 'wrapped', label: 'Wrapped' }, { value: 'wrappedLight', label: 'Wrapped light' }
+        ], function () { return st.theme; }, function (v) {
+          st.theme = v;
+          syncCountVisibility();
+        }))
       ])
     ]);
 
@@ -629,7 +954,9 @@
   }
 
   function syncCountVisibility() {
-    if (countField) countField.hidden = st.kind === 'overview';
+    if (!countField) return;
+    var wrapped = !!(THEMES[st.theme] && THEMES[st.theme].layout === 'wrapped');
+    countField.hidden = st.kind === 'overview' || wrapped;
   }
 
   function describe() {
@@ -638,11 +965,72 @@
     return 'Share image preview: ' + d.title + '. ' + d.subtitle + '.';
   }
 
+  // The Wrapped styles always show ten rows per column, so they ignore the count control.
+  var WRAPPED_COUNT = 10;
+
   function refresh() {
     if (!dialog || !ctx || !st.getData) return;
-    st.data = st.getData(st.kind, st.count, st.range);
-    drawCard(ctx, st.data, THEMES[st.theme] || THEMES.paper);
+    var theme = THEMES[st.theme] || THEMES.paper;
+    var count = theme.layout === 'wrapped' ? WRAPPED_COUNT : st.count;
+    st.data = st.getData(st.kind, count, st.range);
+    st.data = withArtwork(st.data, theme);
+    drawCard(ctx, st.data, theme);
     canvas.setAttribute('aria-label', describe());
+  }
+
+  // Resolves the cover URLs the data carries into loaded images, then redraws once. Anything
+  // that fails to load is simply left out, and the card falls back to its flat colour.
+  function imageList(data) {
+    var out = [];
+    if (data.wrapped && data.wrapped.imageUrl) out.push(data.wrapped.imageUrl);
+    (data.wrapped && data.wrapped.sections || []).forEach(function (sec) {
+      (sec.items || []).forEach(function (it) {
+        if (it.imageUrl) out.push(it.imageUrl);
+      });
+    });
+    return out;
+  }
+
+  function withArtwork(data, theme) {
+    if (theme.layout !== 'wrapped') return data;
+    if (!SS.durations || !SS.durations.loadImage) return data;
+    var urls = imageList(data);
+    if (!urls.length) return data;
+
+    var unique = {};
+    var pending = urls.filter(function (u) {
+      if (unique[u]) return false;
+      unique[u] = 1;
+      return true;
+    });
+    var loaded = {};
+    var done = 0;
+    var finished = false;
+
+    function apply() {
+      finished = true;
+      if (data.wrapped && data.wrapped.imageUrl) {
+        data.wrapped.image = loaded[data.wrapped.imageUrl] || null;
+      }
+      (data.wrapped && data.wrapped.sections || []).forEach(function (sec) {
+        (sec.items || []).forEach(function (it) {
+          if (it.imageUrl) it.image = loaded[it.imageUrl] || null;
+        });
+      });
+      if (ctx && dialog) drawCard(ctx, data, theme);
+    }
+
+    pending.forEach(function (url) {
+      SS.durations.loadImage(url).then(function (img) {
+        loaded[url] = img || null;
+        done++;
+        if (done === pending.length && !finished) apply();
+      }, function () {
+        done++;
+        if (done === pending.length && !finished) apply();
+      });
+    });
+    return data;
   }
 
   function fileName() {
@@ -675,5 +1063,13 @@
     if (!dialog.open) dialog.showModal();
   }
 
-  SS.share = { open: open, THEMES: THEMES };
+  SS.share = {
+    open: open,
+    THEMES: THEMES,
+    // Draws one card into a caller supplied context. Used by the visual tests, which
+    // render the card without a browser.
+    draw: function (c, card, themeName) {
+      drawCard(c, card, THEMES[themeName] || THEMES.paper);
+    }
+  };
 })(typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : this);
